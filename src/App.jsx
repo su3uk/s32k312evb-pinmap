@@ -3,15 +3,43 @@ import BoardMap from './components/BoardMap.jsx'
 import { WIRE_COLORS, describe, parseQuery } from './data/board.js'
 import './App.css'
 
-const STORAGE_KEY = 's32k312evb-pinmap:marks'
+const MARKS_KEY = 's32k312evb-pinmap:marks'
+const THEME_KEY = 's32k312evb-pinmap:theme'
 const ZOOMS = [1, 1.6, 2.3]
 
 function loadMarks() {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') || {}
+    return JSON.parse(localStorage.getItem(MARKS_KEY) || '{}') || {}
   } catch {
     return {}
   }
+}
+
+function save(key, value) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    /* 저장소를 못 쓰면 화면 상태만 유지 */
+  }
+}
+
+function SunIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="4.5" fill="currentColor" />
+      {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+        <rect key={a} x="11" y="1.5" width="2" height="4" rx="1" fill="currentColor" transform={`rotate(${a} 12 12)`} />
+      ))}
+    </svg>
+  )
+}
+
+function MoonIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" fill="currentColor" />
+    </svg>
+  )
 }
 
 function Answer({ result }) {
@@ -53,18 +81,18 @@ export default function App() {
   const [zoom, setZoom] = useState(1)
   const [stageWidth, setStageWidth] = useState(0)
   const [marks, setMarks] = useState(loadMarks)
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'dark')
   const stageRef = useRef(null)
 
   const result = useMemo(() => parseQuery(query), [query])
   const hit = result.header && !result.error ? result : null
 
+  useEffect(() => save(MARKS_KEY, JSON.stringify(marks)), [marks])
+
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(marks))
-    } catch {
-      /* 저장소를 못 쓰면 표시만 유지 */
-    }
-  }, [marks])
+    document.documentElement.dataset.theme = theme
+    save(THEME_KEY, theme)
+  }, [theme])
 
   useEffect(() => {
     const el = stageRef.current
@@ -84,11 +112,22 @@ export default function App() {
       return next
     })
 
-  const boardWidth = zoom === 1 || !stageWidth ? undefined : stageWidth * zoom
+  const zoomed = zoom !== 1 && stageWidth > 0
+  const isDark = theme === 'dark'
 
   return (
     <main className="wrap">
-      <h1>S32K312EVB-Q172 핀 지도</h1>
+      <header className="top">
+        <h1>S32K312EVB-Q172 핀 지도</h1>
+        <button
+          className="theme"
+          onClick={() => setTheme(isDark ? 'light' : 'dark')}
+          aria-label={isDark ? '라이트 모드로 전환' : '다크 모드로 전환'}
+          title={isDark ? '라이트 모드' : '다크 모드'}
+        >
+          {isDark ? <SunIcon /> : <MoonIcon />}
+        </button>
+      </header>
 
       <div className="bar">
         <input
@@ -115,8 +154,8 @@ export default function App() {
         <Answer result={result} />
       </div>
 
-      <div className="stage" ref={stageRef}>
-        <BoardMap hit={hit} marks={marks} onPin={cycleMark} width={boardWidth} />
+      <div className={`stage${zoomed ? ' zoomed' : ''}`} ref={stageRef}>
+        <BoardMap hit={hit} marks={marks} onPin={cycleMark} width={zoomed ? stageWidth * zoom : undefined} />
       </div>
 
       <p className="legal">

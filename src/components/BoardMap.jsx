@@ -78,7 +78,7 @@ export default function BoardMap({ hit, marks, onPin, width }) {
   return (
     <svg
       className="board"
-      viewBox="0 0 1240 670"
+      viewBox="-40 0 1320 670"
       role="img"
       aria-label="S32K312EVB-Q172 보드 윗면 지도"
       style={width ? { width } : undefined}

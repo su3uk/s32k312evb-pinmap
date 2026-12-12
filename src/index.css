@@ -1,12 +1,35 @@
 :root {
-  color-scheme: dark;
-  --pcb: #14171a;
-  --silk: #f2f2ee;
   --gold: #e2b04a;
   --hot: #ff3d7f;
   --sock: #262a30;
-  --line: #3a4047;
+  --silk: #f2f2ee;
+}
+
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #14171a;
+  --ink: #f2f2ee;
   --mute: #9da2a7;
+  --line: #3a4047;
+  --field: #0c0e10;
+  --btn: #22272c;
+  --panel: #1f2429;
+  --stage: #0b0d0f;
+  --accent: var(--gold);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f3f1eb;
+  --ink: #16181b;
+  --mute: #5d6066;
+  --line: #cfcabd;
+  --field: #ffffff;
+  --btn: #ffffff;
+  --panel: #ffffff;
+  --stage: #dedad0;
+  --accent: #9a6a00;
 }
 
 * {
@@ -14,17 +37,25 @@
   min-width: 0;
 }
 
+html,
+body {
+  height: 100%;
+}
+
 body {
   margin: 0;
-  min-height: 100vh;
-  background: var(--pcb);
-  color: var(--silk);
-  font: 16px/1.55 'Pretendard Variable', Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.5 'Pretendard Variable', Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
   overflow-x: clip;
+}
+
+#root {
+  height: 100%;
 }
 
 input,
 button {
   font: inherit;
-  font-size: 16px;
+  font-size: 15px;
 }
