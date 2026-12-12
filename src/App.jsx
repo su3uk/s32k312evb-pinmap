@@ -1,122 +1,127 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import BoardMap from './components/BoardMap.jsx'
+import { WIRE_COLORS, describe, parseQuery } from './data/board.js'
 import './App.css'
 
-function App() {
-  const [count, setCount] = useState(0)
+const STORAGE_KEY = 's32k312evb-pinmap:marks'
+const ZOOMS = [1, 1.6, 2.3]
 
+function loadMarks() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') || {}
+  } catch {
+    return {}
+  }
+}
+
+function Answer({ result }) {
+  if (result.empty) {
+    return (
+      <>
+        보드를 <b>USB는 왼쪽</b>, <b>금색 터치패드는 오른쪽</b>에 오게 놓고 보세요.
+        금색 테두리 칸이 <b>1번 핀</b>이에요.
+      </>
+    )
+  }
+  if (result.error === 'header') {
+    return <>헤더를 못 찾았어요. J4, J?, J2, J39, J412, J38 중 하나와 번호를 적어 주세요.</>
+  }
+  if (result.error === 'range') {
+    return <>{result.header.id}는 1~{result.header.n}번까지 있어요.</>
+  }
+  const h = result.header
+  if (!result.n) {
+    return (
+      <>
+        <b>{h.id}</b> → {h.where} 헤더, {h.n}핀
+      </>
+    )
+  }
+  const d = describe(h, result.n)
   return (
     <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
+      <b>
+        {h.id} {result.n}번
+      </b>{' '}
+      → {h.where} 헤더, <b>{d.row}</b>, {d.from} <b>{d.col}번째 칸</b>
     </>
   )
 }
 
-export default App
+export default function App() {
+  const [query, setQuery] = useState('')
+  const [zoom, setZoom] = useState(1)
+  const [stageWidth, setStageWidth] = useState(0)
+  const [marks, setMarks] = useState(loadMarks)
+  const stageRef = useRef(null)
+
+  const result = useMemo(() => parseQuery(query), [query])
+  const hit = result.header && !result.error ? result : null
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(marks))
+    } catch {
+      /* 저장소를 못 쓰면 표시만 유지 */
+    }
+  }, [marks])
+
+  useEffect(() => {
+    const el = stageRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setStageWidth(el.clientWidth))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  const cycleMark = (key) =>
+    setMarks((prev) => {
+      const next = { ...prev }
+      const cur = prev[key]
+      if (cur === undefined) next[key] = 0
+      else if (cur < WIRE_COLORS.length - 1) next[key] = cur + 1
+      else delete next[key]
+      return next
+    })
+
+  const boardWidth = zoom === 1 || !stageWidth ? undefined : stageWidth * zoom
+
+  return (
+    <main className="wrap">
+      <h1>S32K312EVB-Q172 핀 지도</h1>
+
+      <div className="bar">
+        <input
+          id="q"
+          type="search"
+          autoComplete="off"
+          placeholder="예: J412 7, J4-15, J39 22"
+          aria-label="헤더 이름과 핀 번호 검색"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <div className="zoom" role="group" aria-label="확대">
+          <span>확대</span>
+          {ZOOMS.map((z) => (
+            <button key={z} aria-pressed={zoom === z} onClick={() => setZoom(z)}>
+              {z}×
+            </button>
+          ))}
+          <button onClick={() => setMarks({})}>색 지우기</button>
+        </div>
+      </div>
+
+      <div className={`ans${result.error ? ' miss' : ''}`} role="status" aria-live="polite">
+        <Answer result={result} />
+      </div>
+
+      <div className="stage" ref={stageRef}>
+        <BoardMap hit={hit} marks={marks} onPin={cycleMark} width={boardWidth} />
+      </div>
+
+      <p className="legal">
+        비공식 자료이며 NXP와 관련이 없습니다. 보드 실크 표기를 기반으로 제작된 그림이라 실제 보드와 다를 수 있어요.
+      </p>
+    </main>
+  )
+}
