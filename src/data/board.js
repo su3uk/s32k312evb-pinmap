@@ -7,8 +7,8 @@ export const PITCH = 22.6
 
 export const HEADERS = [
   { id: 'J4', side: 'top', n: 30, x: 402, y: 26, where: '위쪽 왼쪽' },
-  { id: 'J?', side: 'top', n: 24, x: 633, y: 26, where: '위쪽 가운데' },
-  { id: 'J2', side: 'top', n: 30, x: 828, y: 26, where: '위쪽 오른쪽' },
+  { id: 'J2', side: 'top', n: 24, x: 633, y: 26, where: '위쪽 가운데' },
+  { id: 'J3', side: 'top', n: 30, x: 828, y: 26, where: '위쪽 오른쪽' },
   { id: 'J39', side: 'bot', n: 24, x: 478, y: 500, where: '아래쪽 왼쪽' },
   { id: 'J412', side: 'bot', n: 24, x: 671, y: 500, where: '아래쪽 가운데' },
   { id: 'J38', side: 'bot', n: 30, x: 866, y: 500, where: '아래쪽 오른쪽' },
@@ -52,16 +52,14 @@ export function describe(h, n) {
   }
 }
 
-// "J412 7", "j4-15", "J39.22", "J? 3", "가운데 5" 등을 해석
+// "J412 7", "j4-15", "J39.22", "J3 3" 등을 해석
 export function parseQuery(raw) {
   const s = raw.trim().toUpperCase().replace(/\s+/g, ' ')
   if (!s) return { empty: true }
-  const m = s.match(/^(J\s*\d+|J\s*\?|\?|가운데)\s*[-.#:,_ 번]*\s*(\d+)?/)
+  const m = s.match(/^(J\s*\d+)\s*[-.#:,_ 번]*\s*(\d+)?/)
   if (!m) return { error: 'header' }
   const name = m[1].replace(/\s/g, '')
-  const h =
-    HEADERS.find((x) => x.id === name) ||
-    (['J?', '?', '가운데'].includes(name) ? HEADERS[1] : null)
+  const h = HEADERS.find((x) => x.id === name)
   if (!h) return { error: 'header' }
   if (!m[2]) return { header: h }
   const n = Number(m[2])

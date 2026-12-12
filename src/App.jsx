@@ -3,13 +3,26 @@ import BoardMap from './components/BoardMap.jsx'
 import { WIRE_COLORS, describe, parseQuery } from './data/board.js'
 import './App.css'
 
-const MARKS_KEY = 's32k312evb-pinmap:marks'
+const MARKS_KEY = 's32k312evb-pinmap:marks:v2'
+const OLD_MARKS_KEY = 's32k312evb-pinmap:marks'
+// 예전 이름(J? = 위쪽 가운데, J2 = 위쪽 오른쪽)으로 저장된 표시를 새 이름으로 옮김
+const RENAMED = { 'J?': 'J2', J2: 'J3' }
 const THEME_KEY = 's32k312evb-pinmap:theme'
 const ZOOMS = [1, 1.6, 2.3]
 
 function loadMarks() {
   try {
-    return JSON.parse(localStorage.getItem(MARKS_KEY) || '{}') || {}
+    const saved = localStorage.getItem(MARKS_KEY)
+    if (saved) return JSON.parse(saved) || {}
+    const old = JSON.parse(localStorage.getItem(OLD_MARKS_KEY) || '{}') || {}
+    localStorage.removeItem(OLD_MARKS_KEY)
+    return Object.fromEntries(
+      Object.entries(old).map(([key, color]) => {
+        const i = key.lastIndexOf('-')
+        const id = key.slice(0, i)
+        return [`${RENAMED[id] ?? id}${key.slice(i)}`, color]
+      }),
+    )
   } catch {
     return {}
   }
@@ -52,7 +65,7 @@ function Answer({ result }) {
     )
   }
   if (result.error === 'header') {
-    return <>헤더를 못 찾았어요. J4, J?, J2, J39, J412, J38 중 하나와 번호를 적어 주세요.</>
+    return <>헤더를 못 찾았어요. J4, J2, J3, J39, J412, J38 중 하나와 번호를 적어 주세요.</>
   }
   if (result.error === 'range') {
     return <>{result.header.id}는 1~{result.header.n}번까지 있어요.</>
