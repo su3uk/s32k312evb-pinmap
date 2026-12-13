@@ -34,31 +34,28 @@ function Button({ x, y, id, sub }) {
   )
 }
 
-function Header({ h, hit, marks, onPin }) {
+function Header({ h, marks, onPin }) {
   const cols = h.n / 3
   const w = cols * PITCH + 6
   const hh = 3 * PITCH + 6
   const top = h.side === 'top'
   const cx = h.x + w / 2
-  const headerHit = hit && hit.header === h && !hit.n
 
   return (
-    <g className={`hdr${headerHit ? ' hit' : ''}`}>
+    <g className="hdr">
       <rect className="body" x={h.x} y={h.y} width={w} height={hh} rx="4" fill="#0a0b0c" stroke="#55595e" />
       {Array.from({ length: h.n }, (_, i) => {
         const n = i + 1
         const [px, py] = pinCenter(h, n)
         const k = pinKey(h.id, n)
         const color = WIRE_COLORS[marks[k]] ?? null
-        const isHit = hit && hit.header === h && hit.n === n
         return (
           <g
             key={k}
-            className={`pin${n === 1 ? ' p1' : ''}${isHit ? ' hit' : ''}`}
+            className={`pin${n === 1 ? ' p1' : ''}`}
             onClick={() => onPin(k)}
           >
             <rect className="s" x={px - 9.5} y={py - 9.5} width="19" height="19" rx="3" style={color ? { fill: color.hex } : undefined} />
-            <rect className="ring" x={px - 12} y={py - 12} width="24" height="24" rx="5" />
             <text x={px} y={py} style={color?.dark ? { fill: '#111' } : undefined}>{n}</text>
           </g>
         )
@@ -74,19 +71,19 @@ function Header({ h, hit, marks, onPin }) {
   )
 }
 
-export default function BoardMap({ hit, marks, onPin, width }) {
+export default function BoardMap({ marks, onPin, size }) {
   return (
     <svg
       className="board"
       viewBox="-40 0 1320 670"
       role="img"
       aria-label="S32K312EVB-Q172 보드 윗면 지도"
-      style={width ? { width } : undefined}
+      style={size ? { width: size.w, height: size.h } : undefined}
     >
       <rect x="8" y="10" width="1224" height="652" rx="34" fill="#17191c" stroke="#3a3f44" strokeWidth="2" />
 
       {HEADERS.map((h) => (
-        <Header key={h.id} h={h} hit={hit} marks={marks} onPin={onPin} />
+        <Header key={h.id} h={h} marks={marks} onPin={onPin} />
       ))}
 
       {/* MCU */}
