@@ -597,6 +597,77 @@ input[type='range']:focus-visible {
   stroke-width: 2;
 }
 
+/* 누를 수 있는 부품: 택트 스위치, 슬라이드 스위치 */
+.ctl {
+  cursor: pointer;
+  touch-action: none;
+  outline: none;
+}
+
+.ctl:focus-visible {
+  filter: drop-shadow(0 0 4px var(--gold));
+}
+
+.btn .cap {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.07s ease-out;
+}
+
+.btn.down .cap {
+  transform: scale(0.84);
+}
+
+.btn.down .cap circle:first-child {
+  fill: #14171a;
+}
+
+.btn.down .shine {
+  opacity: 0;
+}
+
+.slide {
+  cursor: grab;
+}
+
+.slide.dragging {
+  cursor: grabbing;
+}
+
+.slide .knob {
+  transition: transform 0.14s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.slide.dragging .knob {
+  transition: none;
+}
+
+.sw-hint {
+  fill: var(--gold);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+/* LED: 꺼지면 우윳빛, 켜지면 색과 빛 번짐 */
+.led .die {
+  fill: #ece6d3;
+  transition: fill 0.12s;
+}
+
+.led.on .die {
+  fill: var(--led);
+}
+
+.led .halo {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s;
+}
+
+.led.on .halo {
+  opacity: 1;
+}
+
 /* 실습 자료에서 찾은 핀 */
 .pin .plabel {
   font-size: 8.5px;
@@ -755,6 +826,13 @@ input[type='range']:focus-visible {
   .open,
   .theme,
   .chip {
+    transition: none;
+  }
+
+  .slide .knob,
+  .btn .cap,
+  .led .die,
+  .led .halo {
     transition: none;
   }
 

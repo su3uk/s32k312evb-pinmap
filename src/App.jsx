@@ -230,6 +230,7 @@ export default function App() {
   // 확대했을 때 마우스로 끌어서 이동 (터치는 기본 스크롤 사용)
   const onPointerDown = (e) => {
     if (e.pointerType !== 'mouse' || e.button !== 0) return
+    if (e.target.closest?.('.ctl')) return // 스위치를 누르는 중에는 지도 끌기 안 함
     const el = stageRef.current
     dragRef.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, moved: false }
     const move = (ev) => {

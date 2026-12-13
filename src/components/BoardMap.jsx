@@ -1,4 +1,17 @@
+import { useRef, useState } from 'react'
 import { HEADERS, PITCH, WIRE_COLORS, pinCenter, pinKey } from '../data/board.js'
+import { sound } from '../lib/sound.js'
+
+const isKey = (e) => e.key === ' ' || e.key === 'Enter'
+
+// 누른 채 밖으로 나가도 손을 뗄 때까지 이벤트를 받도록 고정 (실패해도 동작은 계속)
+function capture(e) {
+  try {
+    e.currentTarget.setPointerCapture(e.pointerId)
+  } catch {
+    /* 무시 */
+  }
+}
 
 function Jumper({ id, x, y, pins, dir, sub, lx, ly, anchor = 'middle' }) {
   const d = 19
@@ -23,9 +36,42 @@ function Jumper({ id, x, y, pins, dir, sub, lx, ly, anchor = 'middle' }) {
   )
 }
 
-function Button({ x, y, id, sub }) {
+// 택트 스위치: 누르면 딸깍 소리와 함께 눌림
+function Button({ x, y, id, sub, onDown, onUp }) {
+  const [down, setDown] = useState(false)
+  const press = () => {
+    if (down) return
+    setDown(true)
+    sound.press()
+    onDown?.()
+  }
+  const release = () => {
+    if (!down) return
+    setDown(false)
+    sound.release()
+    onUp?.()
+  }
   return (
-    <g>
+    <g
+      className={`ctl btn${down ? ' down' : ''}`}
+      role="button"
+      tabIndex={0}
+      aria-label={`${id} ${sub}`}
+      onPointerDown={(e) => {
+        capture(e)
+        press()
+      }}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onLostPointerCapture={release}
+      onKeyDown={(e) => {
+        if (!isKey(e)) return
+        e.preventDefault()
+        if (!e.repeat) press()
+      }}
+      onKeyUp={(e) => isKey(e) && release()}
+      onBlur={release}
+    >
       <rect x={x - 28} y={y - 26} width="56" height="52" rx="4" fill="#cfd3d6" stroke="#9aa0a5" />
       {[
         [-20, -18],
@@ -36,7 +82,10 @@ function Button({ x, y, id, sub }) {
         <circle key={`${dx}${dy}`} cx={x + dx} cy={y + dy} r="3" fill="#8d9297" />
       ))}
       <rect x={x - 15} y={y - 15} width="30" height="30" rx="4" fill="#3a3f44" />
-      <circle cx={x} cy={y} r="11" fill="#22262a" stroke="#4b5157" strokeWidth="1.5" />
+      <g className="cap">
+        <circle cx={x} cy={y} r="11" fill="#22262a" stroke="#4b5157" strokeWidth="1.5" />
+        <circle className="shine" cx={x - 3.5} cy={y - 3.5} r="3.5" fill="#fff" opacity="0.12" />
+      </g>
       {/* 버튼이 보드 가장자리에 붙어 있어 이름은 버튼 위 한 줄로 */}
       <text className="lbl" x={x} y={y - 33} textAnchor="middle" fontSize="12.5">
         {id}
@@ -48,14 +97,75 @@ function Button({ x, y, id, sub }) {
   )
 }
 
-// 슬라이드 스위치 (빨간 몸체, 위로 튀어나온 손잡이, 아래 다리 3개)
-function SlideSwitch() {
+// 작은 표면 실장 LED (켜지면 빛 번짐)
+function Led({ x, y, w = 14, h = 8, color, on, glow }) {
   return (
-    <g>
-      <rect x="210" y="0" width="22" height="12" rx="2" fill="#121416" stroke="#3b4046" />
-      {[3, 6.5].map((dy) => (
-        <rect key={dy} x="213" y={dy} width="16" height="1.6" fill="#3b4046" />
-      ))}
+    <g className={`led${on ? ' on' : ''}`} style={{ '--led': color }}>
+      <circle className="halo" cx={x} cy={y} r={Math.max(w, h) * 1.6} fill={`url(#${glow})`} />
+      <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx="1.5" fill="#d9d4c3" stroke="#8d8a80" strokeWidth="0.8" />
+      <rect className="die" x={x - w / 2 + 2} y={y - h / 2 + 1.5} width={w - 4} height={h - 3} rx="1" />
+    </g>
+  )
+}
+
+// SW1 전원 슬라이드 스위치: 왼쪽 = ON, 오른쪽 = OFF. 끌거나 눌러서 전환
+const KNOB_ON = 175
+const KNOB_OFF = 233
+const KNOB_MID = (KNOB_ON + KNOB_OFF) / 2
+
+function SlideSwitch({ on, onChange }) {
+  const [drag, setDrag] = useState(null) // 끄는 중인 손잡이 x
+  const start = useRef(null)
+  const kx = drag ?? (on ? KNOB_ON : KNOB_OFF)
+
+  const set = (next) => {
+    if (next !== on) {
+      sound.snap()
+      onChange(next)
+    }
+  }
+
+  const down = (e) => {
+    const ctm = e.currentTarget.ownerSVGElement.getScreenCTM()
+    capture(e)
+    start.current = { cx: e.clientX, kx: on ? KNOB_ON : KNOB_OFF, scale: ctm?.a || 1, moved: false }
+  }
+  const move = (e) => {
+    const s = start.current
+    if (!s) return
+    const dx = (e.clientX - s.cx) / s.scale
+    if (!s.moved && Math.abs(dx) < 3) return
+    s.moved = true
+    setDrag(Math.min(KNOB_OFF, Math.max(KNOB_ON, s.kx + dx)))
+  }
+  const up = () => {
+    const s = start.current
+    if (!s) return
+    start.current = null
+    const x = drag ?? s.kx
+    setDrag(null)
+    set(s.moved ? x < KNOB_MID : !on)
+  }
+
+  return (
+    <g
+      className={`ctl slide${drag !== null ? ' dragging' : ''}`}
+      role="switch"
+      aria-checked={on}
+      aria-label="SW1 전원 슬라이드 스위치 (왼쪽 ON)"
+      tabIndex={0}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+      onKeyDown={(e) => {
+        if (isKey(e)) {
+          e.preventDefault()
+          set(!on)
+        } else if (e.key === 'ArrowLeft') set(true)
+        else if (e.key === 'ArrowRight') set(false)
+      }}
+    >
       {[188, 220, 252].map((x) => (
         <g key={x}>
           <rect x={x - 3} y="60" width="6" height="34" rx="2" fill="#b9bec3" />
@@ -64,17 +174,26 @@ function SlideSwitch() {
         </g>
       ))}
       <rect x="160" y="27" width="120" height="37" rx="4" fill="#d42a3a" stroke="#9e1626" />
+      <rect x="172" y="31" width="96" height="25" rx="3" fill="#a3192a" />
+      <g className="knob" style={{ transform: `translateX(${kx - KNOB_ON}px)` }}>
+        <rect x={KNOB_ON + 5} y="0" width="22" height="12" rx="2" fill="#121416" stroke="#3b4046" />
+        {[3, 6.5].map((dy) => (
+          <rect key={dy} x={KNOB_ON + 8} y={dy} width="16" height="1.6" fill="#3b4046" />
+        ))}
+        <rect x={KNOB_ON} y="29" width="32" height="29" rx="3" fill="#ef4a5a" stroke="#b01e2e" />
+        {[6, 13, 20, 27].map((d) => (
+          <rect key={d} x={KNOB_ON + d - 1} y="33" width="2" height="21" rx="1" fill="#c42536" />
+        ))}
+      </g>
       <rect x="160" y="12" width="120" height="15" rx="2" fill="#c9cdd1" stroke="#8d9297" />
       <text x="220" y="22.5" textAnchor="middle" fontSize="7.5" fill="#6b7075" fontWeight="700">
         2A 250V
       </text>
-      <rect x="172" y="31" width="96" height="25" rx="3" fill="#a3192a" />
-      <rect x="205" y="29" width="32" height="29" rx="3" fill="#ef4a5a" stroke="#b01e2e" />
-      {[211, 218, 225, 232].map((x) => (
-        <rect key={x} x={x - 1} y="33" width="2" height="21" rx="1" fill="#c42536" />
-      ))}
       <text className="sm" x="220" y="122" textAnchor="middle">
-        슬라이드 스위치
+        전원 스위치 · {on ? 'ON' : 'OFF'}
+      </text>
+      <text className="sw-hint" x="220" y="134" textAnchor="middle">
+        ← ON · OFF →
       </text>
     </g>
   )
@@ -213,6 +332,19 @@ function Header({ h, marks, onPin, lab, focus }) {
 }
 
 export default function BoardMap({ marks, onPin, size, lab, focus }) {
+  const [power, setPower] = useState(false) // SW1 (기본 OFF)
+  const [resetting, setResetting] = useState(false) // SW4를 누르고 있는 동안
+  const resetTimer = useRef(null)
+
+  const resetDown = () => {
+    clearTimeout(resetTimer.current)
+    setResetting(true)
+  }
+  // 리셋 신호는 손을 뗀 뒤에도 아주 잠깐 유지
+  const resetUp = () => {
+    resetTimer.current = setTimeout(() => setResetting(false), 180)
+  }
+
   return (
     <svg
       className="board"
@@ -221,6 +353,19 @@ export default function BoardMap({ marks, onPin, size, lab, focus }) {
       aria-label="S32K312EVB-Q172 보드 윗면 지도"
       style={size ? { width: size.w, height: size.h } : undefined}
     >
+      <defs>
+        <radialGradient id="glow-orange">
+          <stop offset="0" stopColor="#ffb347" stopOpacity="0.95" />
+          <stop offset="0.35" stopColor="#ff9a1f" stopOpacity="0.45" />
+          <stop offset="1" stopColor="#ff8a00" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id="glow-red">
+          <stop offset="0" stopColor="#ff6b6b" stopOpacity="0.95" />
+          <stop offset="0.35" stopColor="#ff2d2d" stopOpacity="0.45" />
+          <stop offset="1" stopColor="#ff0000" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+
       <rect x="8" y="10" width="1224" height="652" rx="34" fill="#17191c" stroke="#3a3f44" strokeWidth="2" />
 
       {HEADERS.map((h) => (
@@ -238,7 +383,21 @@ export default function BoardMap({ marks, onPin, size, lab, focus }) {
       </text>
 
       {/* 왼쪽: 스위치, 전원, 커넥터 */}
-      <SlideSwitch />
+      <SlideSwitch on={power} onChange={setPower} />
+
+      {/* 전원 표시 LED (주황): D2 12V, D4 5V, D5 3.3V */}
+      <Led x={121} y={36} color="#ff9a1f" glow="glow-orange" on={power} />
+      <text className="sm" x="121" y="54" textAnchor="middle">
+        D2 12V
+      </text>
+      <Led x={26} y={94} color="#ff9a1f" glow="glow-orange" on={power} />
+      <text className="sm" x="39" y="98">
+        D4 5V
+      </text>
+      <Led x={26} y={110} color="#ff9a1f" glow="glow-orange" on={power} />
+      <text className="sm" x="39" y="114">
+        D5 3.3V
+      </text>
       <PowerJack />
       <EdgeConnector y={274} id="J23" sub="LIN 출력" />
       <EdgeConnector y={380} id="CAN0_OUT" sub="CAN 출력" />
@@ -307,11 +466,17 @@ export default function BoardMap({ marks, onPin, size, lab, focus }) {
       <text className="sm" x="1000" y="250">
         10
       </text>
-      <text className="lbl" x="978" y="272" textAnchor="middle" fontSize="13">
+      <text className="lbl" x="978" y="170" textAnchor="middle" fontSize="13">
         J12
       </text>
-      <text className="sm" x="978" y="286" textAnchor="middle">
+      <text className="sm" x="978" y="186" textAnchor="middle">
         JTAG 10핀
+      </text>
+
+      {/* 리셋 표시 LED (빨강): 보드 실크 D3, RESET_K3 */}
+      <Led x={973.5} y={266} w={8} h={18} color="#ff3b3b" glow="glow-red" on={power && resetting} />
+      <text className="sm" x="973.5" y="292" textAnchor="middle">
+        D3 리셋 LED
       </text>
 
       {/* 터치패드, 가변저항 */}
@@ -341,7 +506,7 @@ export default function BoardMap({ marks, onPin, size, lab, focus }) {
       <text className="sm" x="566" y="618" textAnchor="end">
         PTA29·30·31
       </text>
-      <Button x={854} y={622} id="SW4" sub="리셋" />
+      <Button x={854} y={622} id="SW4" sub="리셋" onDown={resetDown} onUp={resetUp} />
       <Button x={944} y={622} id="SW5" sub="사용자 버튼" />
       <Button x={1034} y={622} id="SW6" sub="사용자 버튼" />
 
