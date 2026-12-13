@@ -341,7 +341,7 @@ export default function BoardMap({ marks, onPin, size, lab, focus }) {
       <text className="sm" x="566" y="618" textAnchor="end">
         PTA29·30·31
       </text>
-      <Button x={800} y={622} id="SW4" sub="리셋" />
+      <Button x={854} y={622} id="SW4" sub="리셋" />
       <Button x={944} y={622} id="SW5" sub="사용자 버튼" />
       <Button x={1034} y={622} id="SW6" sub="사용자 버튼" />
 

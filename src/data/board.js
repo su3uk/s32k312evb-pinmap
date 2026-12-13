@@ -6,9 +6,9 @@
 export const PITCH = 22.6
 
 export const HEADERS = [
-  { id: 'J4', side: 'top', n: 30, x: 402, y: 26 },
-  { id: 'J2', side: 'top', n: 24, x: 633, y: 26 },
-  { id: 'J3', side: 'top', n: 30, x: 828, y: 26 },
+  { id: 'J4', side: 'top', n: 30, x: 394, y: 26 },
+  { id: 'J2', side: 'top', n: 24, x: 637, y: 26 },
+  { id: 'J3', side: 'top', n: 30, x: 835, y: 26 },
   { id: 'J39', side: 'bot', n: 24, x: 478, y: 500 },
   { id: 'J412', side: 'bot', n: 24, x: 671, y: 500 },
   { id: 'J38', side: 'bot', n: 30, x: 866, y: 500 },
