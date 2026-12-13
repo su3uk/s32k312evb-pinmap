@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import BoardMap from './components/BoardMap.jsx'
-import { WIRE_COLORS } from './data/board.js'
+import LabBar from './components/LabBar.jsx'
+import { HEADERS, WIRE_COLORS, pinCenter } from './data/board.js'
+import { pinIndex } from './lib/wiring.js'
 import './App.css'
 
 const MARKS_KEY = 's32k312evb-pinmap:marks:v2'
@@ -8,12 +11,24 @@ const OLD_MARKS_KEY = 's32k312evb-pinmap:marks'
 // 예전 이름(J? = 위쪽 가운데, J2 = 위쪽 오른쪽)으로 저장된 표시를 새 이름으로 옮김
 const RENAMED = { 'J?': 'J2', J2: 'J3' }
 const THEME_KEY = 's32k312evb-pinmap:theme'
+const LAB_KEY = 's32k312evb-pinmap:lab:v1'
 
 const RATIO = 1320 / 670 // 보드 지도 viewBox 가로세로 비
 const ZOOM_MIN = 1
 const ZOOM_MAX = 4
 const ZOOM_STEP = 0.25
+const FOCUS_ZOOM = 2.5 // 결선 칩을 눌렀을 때 핀을 보여 줄 배율
 const clampZoom = (z) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z))
+const isPdf = (f) => f && (f.type === 'application/pdf' || /\.pdf$/i.test(f.name))
+
+function loadLab() {
+  try {
+    const lab = JSON.parse(localStorage.getItem(LAB_KEY) || 'null')
+    return lab && Array.isArray(lab.parts) ? lab : null
+  } catch {
+    return null
+  }
+}
 
 function loadMarks() {
   try {
@@ -75,6 +90,21 @@ function ResetIcon() {
   )
 }
 
+function OpenIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 17v-6M9.5 13.5 12 11l2.5 2.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 function PinMark() {
   return (
     <svg className="mark" viewBox="0 0 32 32" aria-hidden="true">
@@ -94,11 +124,25 @@ export default function App() {
   const [box, setBox] = useState({ w: 0, h: 0 })
   const [marks, setMarks] = useState(loadMarks)
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'dark')
+  const [lab, setLab] = useState(loadLab) // 실습 자료에서 찾은 결선
+  const [loading, setLoading] = useState(null) // { name, done, total }
+  const [error, setError] = useState('')
+  const [focus, setFocus] = useState(null)
+  const [dropping, setDropping] = useState(false)
   const stageRef = useRef(null)
+  const fileRef = useRef(null)
+  const abortRef = useRef(null)
   const anchorRef = useRef(null) // 확대할 때 제자리에 둘 지점
   const dragRef = useRef(null)
 
+  const labPins = useMemo(() => (lab ? pinIndex(lab.parts) : null), [lab])
+
   useEffect(() => save(MARKS_KEY, JSON.stringify(marks)), [marks])
+
+  useEffect(() => {
+    if (lab) save(LAB_KEY, JSON.stringify(lab))
+    else localStorage.removeItem(LAB_KEY)
+  }, [lab])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -124,7 +168,7 @@ export default function App() {
     setZoom((z) => clampZoom(typeof next === 'function' ? next(z) : next))
   }, [])
 
-  useLayoutEffect(() => {
+  const applyAnchor = useCallback(() => {
     const a = anchorRef.current
     if (!a) return
     anchorRef.current = null
@@ -132,7 +176,25 @@ export default function App() {
     const b = el.querySelector('.board').getBoundingClientRect()
     el.scrollLeft += b.left + a.fx * b.width - a.x
     el.scrollTop += b.top + a.fy * b.height - a.y
-  }, [zoom])
+  }, [])
+
+  useLayoutEffect(applyAnchor, [zoom, applyAnchor])
+
+  // 결선 칩을 누르면 그 핀을 확대해서 가운데로
+  const showPin = useCallback(
+    (p) => {
+      const h = HEADERS.find((x) => x.id === p.id)
+      if (!h) return
+      const [px, py] = pinCenter(h, p.n)
+      const s = stageRef.current.getBoundingClientRect()
+      anchorRef.current = { fx: (px + 40) / 1320, fy: py / 670, x: s.left + s.width / 2, y: s.top + s.height / 2 }
+      const next = Math.max(zoom, FOCUS_ZOOM)
+      if (next === zoom) applyAnchor()
+      else setZoom(next)
+      setFocus(p.key)
+    },
+    [zoom, applyAnchor],
+  )
 
   // 마우스 휠·트랙패드 핀치로 확대
   useEffect(() => {
@@ -188,10 +250,121 @@ export default function App() {
       return next
     })
 
+  const openFile = useCallback(async (file) => {
+    if (!file) return
+    if (!isPdf(file)) {
+      setError('PDF 파일만 열 수 있어요.')
+      return
+    }
+    abortRef.current?.abort()
+    const ctrl = new AbortController()
+    abortRef.current = ctrl
+    setError('')
+    setLoading({ name: file.name, done: 0, total: 0 })
+    try {
+      const { readWiringPdf } = await import('./lib/readPdf.js')
+      const res = await readWiringPdf(file, {
+        signal: ctrl.signal,
+        onProgress: (done, total) => setLoading({ name: file.name, done, total }),
+      })
+      if (ctrl.signal.aborted) return
+      if (!res.parts.length) {
+        setError(
+          res.hasText
+            ? `“${file.name}”에서 “J38 17번” 같은 헤더 핀 번호를 찾지 못했어요.`
+            : `“${file.name}”은 글자가 없는(그림으로 된) PDF라 읽을 수 없어요.`,
+        )
+      } else {
+        setLab({ name: file.name, pages: res.pages, parts: res.parts })
+        setFocus(null)
+      }
+    } catch (e) {
+      if (!ctrl.signal.aborted) setError(`PDF를 읽지 못했어요. (${e?.message || e})`)
+    } finally {
+      if (abortRef.current === ctrl) {
+        abortRef.current = null
+        setLoading(null)
+      }
+    }
+  }, [])
+
+  const cancelLoad = () => {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setLoading(null)
+  }
+
+  // 창 어디에나 PDF를 끌어다 놓으면 열기
+  useEffect(() => {
+    let depth = 0
+    const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files')
+    const enter = (e) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      depth++
+      setDropping(true)
+    }
+    const over = (e) => hasFiles(e) && e.preventDefault()
+    const leave = (e) => {
+      if (!hasFiles(e)) return
+      depth = Math.max(0, depth - 1)
+      if (!depth) setDropping(false)
+    }
+    const drop = (e) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      depth = 0
+      setDropping(false)
+      openFile(e.dataTransfer.files[0])
+    }
+    window.addEventListener('dragenter', enter)
+    window.addEventListener('dragover', over)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragenter', enter)
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('dragleave', leave)
+      window.removeEventListener('drop', drop)
+    }
+  }, [openFile])
+
+  const clearLab = () => {
+    cancelLoad()
+    setLab(null)
+    setError('')
+    setFocus(null)
+  }
+
   const reset = () => {
     setZoom(1)
     setMarks({})
+    clearLab()
     stageRef.current.scrollTo(0, 0)
+  }
+
+  // 테마 전환: 버튼 위치에서 원이 퍼지며 바뀜 (지원하지 않는 브라우저는 색만 부드럽게)
+  const toggleTheme = (e) => {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    const root = document.documentElement
+    const apply = () => {
+      root.dataset.theme = next
+      flushSync(() => setTheme(next))
+    }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return apply()
+    if (!document.startViewTransition) {
+      root.classList.add('theme-fade')
+      apply()
+      setTimeout(() => root.classList.remove('theme-fade'), 450)
+      return
+    }
+    const r = e.currentTarget.getBoundingClientRect()
+    const x = r.left + r.width / 2
+    const y = r.top + r.height / 2
+    root.style.setProperty('--vt-x', `${x}px`)
+    root.style.setProperty('--vt-y', `${y}px`)
+    root.style.setProperty('--vt-r', `${Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))}px`)
+    document.startViewTransition(apply)
   }
 
   const fit = Math.min(box.w, box.h * RATIO)
@@ -207,19 +380,45 @@ export default function App() {
           <span className="model">S32K312EVB-Q172</span>
           <span className="tag">핀 지도</span>
         </h1>
-        <button
-          className="theme"
-          onClick={() => setTheme(isDark ? 'light' : 'dark')}
-          aria-label={isDark ? '라이트 모드로 전환' : '다크 모드로 전환'}
-          title={isDark ? '라이트 모드' : '다크 모드'}
-        >
-          {isDark ? <SunIcon /> : <MoonIcon />}
-        </button>
+        <div className="actions">
+          <button className="open" onClick={() => fileRef.current.click()} title="실습 자료 PDF를 열어 결선 핀을 표시해요">
+            <OpenIcon />
+            <span>실습 자료 열기</span>
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            hidden
+            onChange={(e) => {
+              openFile(e.target.files[0])
+              e.target.value = ''
+            }}
+          />
+          <button
+            className="theme"
+            onClick={toggleTheme}
+            aria-label={isDark ? '라이트 모드로 전환' : '다크 모드로 전환'}
+            title={isDark ? '라이트 모드' : '다크 모드'}
+          >
+            <span className="theme-icon" key={theme}>
+              {isDark ? <SunIcon /> : <MoonIcon />}
+            </span>
+          </button>
+        </div>
       </header>
 
-      <p className="note">
-        보드를 <b>USB는 왼쪽</b>, <b>금색 터치패드는 오른쪽</b>에 오게 놓고 보세요. 금색 테두리 칸이 <b>1번 핀</b>이에요.
-      </p>
+      <LabBar
+        lab={lab}
+        loading={loading}
+        error={error}
+        focus={focus}
+        onFocus={setFocus}
+        onShow={showPin}
+        onCancel={cancelLoad}
+        onClose={clearLab}
+        onDismissError={() => setError('')}
+      />
 
       <div
         className={`stage${zoom > 1 ? ' pannable' : ''}`}
@@ -227,8 +426,18 @@ export default function App() {
         onPointerDown={onPointerDown}
         onClickCapture={onClickCapture}
       >
-        <BoardMap marks={marks} onPin={cycleMark} size={size} />
+        <BoardMap marks={marks} onPin={cycleMark} size={size} lab={labPins} focus={focus} />
       </div>
+
+      {dropping && (
+        <div className="dropzone" aria-hidden="true">
+          <div>
+            <OpenIcon />
+            <b>실습 자료 PDF를 놓으세요</b>
+            <span>파일은 이 브라우저 안에서만 읽어요</span>
+          </div>
+        </div>
+      )}
 
       <footer className="foot">
         <p className="legal">
@@ -254,7 +463,7 @@ export default function App() {
             </button>
             <output className="pct">{Math.round(zoom * 100)}%</output>
           </div>
-          <button className="reset" onClick={reset} title="확대 배율과 칠한 색을 모두 지워요">
+          <button className="reset" onClick={reset} title="확대 배율, 칠한 색, 불러온 실습 자료를 모두 지워요">
             <ResetIcon />
             초기화
           </button>

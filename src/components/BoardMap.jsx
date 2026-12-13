@@ -34,7 +34,24 @@ function Button({ x, y, id, sub }) {
   )
 }
 
-function Header({ h, marks, onPin }) {
+// 밝은 색 위에는 어두운 글자
+function inkFor(hex) {
+  const v = parseInt(hex.slice(1), 16)
+  const lum = 0.2126 * (v >> 16) + 0.7152 * ((v >> 8) & 255) + 0.0722 * (v & 255)
+  return lum > 150 ? '#111' : '#fff'
+}
+
+function PinLabel({ x, y, text, fill }) {
+  const t = text.length > 6 ? `${text.slice(0, 5)}…` : text
+  const fit = t.length > 3 ? { textLength: 17, lengthAdjust: 'spacingAndGlyphs' } : {}
+  return (
+    <text className="plabel" x={x} y={y} style={{ fill }} {...fit}>
+      {t}
+    </text>
+  )
+}
+
+function Header({ h, marks, onPin, lab, focus }) {
   const cols = h.n / 3
   const w = cols * PITCH + 6
   const hh = 3 * PITCH + 6
@@ -49,14 +66,19 @@ function Header({ h, marks, onPin }) {
         const [px, py] = pinCenter(h, n)
         const k = pinKey(h.id, n)
         const color = WIRE_COLORS[marks[k]] ?? null
+        const l = lab?.[k]
+        const fill = color?.hex ?? l?.color
+        const ink = color ? (color.dark ? '#111' : '#fff') : l ? inkFor(l.color) : undefined
         return (
           <g
             key={k}
-            className={`pin${n === 1 ? ' p1' : ''}`}
+            className={`pin${n === 1 ? ' p1' : ''}${l ? ' lab' : ''}${focus === k ? ' focus' : ''}`}
             onClick={() => onPin(k)}
           >
-            <rect className="s" x={px - 9.5} y={py - 9.5} width="19" height="19" rx="3" style={color ? { fill: color.hex } : undefined} />
-            <text x={px} y={py} style={color?.dark ? { fill: '#111' } : undefined}>{n}</text>
+            {l && <title>{`${h.id} ${n}번 · ${l.label}${l.signal ? ` (${l.signal})` : ''} · ${l.part}`}</title>}
+            {l && <rect className="ring" x={px - 13} y={py - 13} width="26" height="26" rx="5" style={{ stroke: l.color }} />}
+            <rect className="s" x={px - 9.5} y={py - 9.5} width="19" height="19" rx="3" style={fill ? { fill } : undefined} />
+            {l ? <PinLabel x={px} y={py} text={l.label} fill={ink} /> : <text x={px} y={py} style={ink ? { fill: ink } : undefined}>{n}</text>}
           </g>
         )
       })}
@@ -71,7 +93,7 @@ function Header({ h, marks, onPin }) {
   )
 }
 
-export default function BoardMap({ marks, onPin, size }) {
+export default function BoardMap({ marks, onPin, size, lab, focus }) {
   return (
     <svg
       className="board"
@@ -83,7 +105,7 @@ export default function BoardMap({ marks, onPin, size }) {
       <rect x="8" y="10" width="1224" height="652" rx="34" fill="#17191c" stroke="#3a3f44" strokeWidth="2" />
 
       {HEADERS.map((h) => (
-        <Header key={h.id} h={h} marks={marks} onPin={onPin} />
+        <Header key={h.id} h={h} marks={marks} onPin={onPin} lab={lab} focus={focus} />
       ))}
 
       {/* MCU */}
