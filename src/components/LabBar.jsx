@@ -61,11 +61,13 @@ export default function LabBar({ lab, loading, error, focus, onFocus, onShow, on
                 <span>
                   {p.id}-{p.n}
                 </span>
+                {p.signal && p.signal !== p.label && <small>{p.signal}</small>}
               </button>
             ))}
           </div>
         ))}
       </div>
+      <p className="hint">항목을 누르면 지도에서 그 핀으로 확대해요.</p>
       <button className="x" onClick={onClose} aria-label="실습 자료 닫기" title="실습 자료 닫기">
         ✕
       </button>

@@ -19,6 +19,18 @@ const ZOOM_MAX = 4
 const ZOOM_STEP = 0.25
 const FOCUS_ZOOM = 2.5 // 결선 칩을 눌렀을 때 핀을 보여 줄 배율
 const clampZoom = (z) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z))
+const GAP = 14 // 결선 목록과 지도 사이 간격
+const BAR_H = 64 // 위쪽에 둘 때 결선 막대 높이(대략)
+const sideWidth = (w) => Math.round(Math.min(280, Math.max(210, w * 0.17)))
+const NARROW = '(max-width: 640px), (max-height: 480px)'
+
+// 결선 목록을 옆에 둘지 위에 둘지: 좌우 여백을 쓰는 옆을 우선하고, 지도가 10% 넘게 작아질 때만 위
+function pickPlacement(w, h) {
+  if (!w || !h || matchMedia(NARROW).matches) return 'top'
+  const side = Math.min(w - sideWidth(w) - GAP, h * RATIO)
+  const top = Math.min(w, (h - BAR_H - GAP) * RATIO)
+  return side >= top * 0.9 ? 'side' : 'top'
+}
 const isPdf = (f) => f && (f.type === 'application/pdf' || /\.pdf$/i.test(f.name))
 
 function loadLab() {
@@ -122,6 +134,7 @@ function PinMark() {
 export default function App() {
   const [zoom, setZoom] = useState(1)
   const [box, setBox] = useState({ w: 0, h: 0 })
+  const [area, setArea] = useState({ w: 0, h: 0 }) // 결선 목록 + 지도 영역
   const [marks, setMarks] = useState(loadMarks)
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'dark')
   const [lab, setLab] = useState(loadLab) // 실습 자료에서 찾은 결선
@@ -130,6 +143,7 @@ export default function App() {
   const [focus, setFocus] = useState(null)
   const [dropping, setDropping] = useState(false)
   const stageRef = useRef(null)
+  const layoutRef = useRef(null)
   const fileRef = useRef(null)
   const abortRef = useRef(null)
   const anchorRef = useRef(null) // 확대할 때 제자리에 둘 지점
@@ -151,8 +165,13 @@ export default function App() {
 
   useEffect(() => {
     const el = stageRef.current
-    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }))
+    const lay = layoutRef.current
+    const ro = new ResizeObserver(() => {
+      setBox({ w: el.clientWidth, h: el.clientHeight })
+      setArea({ w: lay.clientWidth, h: lay.clientHeight })
+    })
     ro.observe(el)
+    ro.observe(lay)
     return () => ro.disconnect()
   }, [])
 
@@ -367,6 +386,8 @@ export default function App() {
     document.startViewTransition(apply)
   }
 
+  const hasPanel = Boolean(lab || loading || error)
+  const placement = pickPlacement(area.w, area.h)
   const fit = Math.min(box.w, box.h * RATIO)
   const size = fit > 0 ? { w: Math.floor(fit * zoom), h: Math.floor((fit * zoom) / RATIO) } : undefined
   const isDark = theme === 'dark'
@@ -408,25 +429,31 @@ export default function App() {
         </div>
       </header>
 
-      <LabBar
-        lab={lab}
-        loading={loading}
-        error={error}
-        focus={focus}
-        onFocus={setFocus}
-        onShow={showPin}
-        onCancel={cancelLoad}
-        onClose={clearLab}
-        onDismissError={() => setError('')}
-      />
-
       <div
-        className={`stage${zoom > 1 ? ' pannable' : ''}`}
-        ref={stageRef}
-        onPointerDown={onPointerDown}
-        onClickCapture={onClickCapture}
+        className={`layout${hasPanel ? ` with-${placement}` : ''}`}
+        ref={layoutRef}
+        style={{ '--side': `${sideWidth(area.w)}px`, '--gap': `${GAP}px` }}
       >
-        <BoardMap marks={marks} onPin={cycleMark} size={size} lab={labPins} focus={focus} />
+        <LabBar
+          lab={lab}
+          loading={loading}
+          error={error}
+          focus={focus}
+          onFocus={setFocus}
+          onShow={showPin}
+          onCancel={cancelLoad}
+          onClose={clearLab}
+          onDismissError={() => setError('')}
+        />
+
+        <div
+          className={`stage${zoom > 1 ? ' pannable' : ''}`}
+          ref={stageRef}
+          onPointerDown={onPointerDown}
+          onClickCapture={onClickCapture}
+        >
+          <BoardMap marks={marks} onPin={cycleMark} size={size} lab={labPins} focus={focus} />
+        </div>
       </div>
 
       {dropping && (
